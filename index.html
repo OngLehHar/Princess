@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Princess Claire's Magic Library</title>
+    
+    <!-- Dependencies -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Lexend:wght@700;900&display=swap');
+        
+        body { 
+            font-family: 'Lexend', sans-serif; 
+            background-color: #F4EFE6; 
+            margin: 0; 
+            overflow: hidden; 
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        .fade-in { animation: fadeIn 0.4s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+        
+        .progress-shimmer {
+            background: linear-gradient(90deg, #B88A8D 25%, #d4a7aa 50%, #B88A8D 75%);
+            background-size: 200% 100%;
+            animation: shimmer 2s infinite linear;
+        }
+        @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+        .word-btn {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .word-btn:active {
+            transform: scale(0.9);
+            background-color: #EAE4D9;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useCallback, useMemo, useRef } = React;
+
+        // --- CONFIGURATION ---
+        const apiKey = ""; 
+        const STYLE_BASE = "Classic 1960s British children's educational book illustration, Peter and Jane style, vintage watercolor, wholesome retro storybook art. ";
+        const ELSA_STYLE = "A magical ice princess with a long platinum-blonde side braid and a sparkling icy-blue gown. ";
+
+        const BOOK_DATA = [
+            { text: "Peter", prompt: "A boy named Peter with brown hair, red and white striped shirt." },
+            { text: "Jane", prompt: "A blonde girl named Jane in a simple blue dress." },
+            { text: "Peter and Jane", prompt: "Peter and Jane standing together happily." },
+            { text: "here is the Princess", prompt: ELSA_STYLE + "The princess standing proudly by a castle." },
+            { text: "I like the Princess", prompt: "Jane looking up happily at " + ELSA_STYLE },
+            { text: "here is the dog", prompt: "A small scruffy brown terrier dog." },
+            { text: "the dog likes the Princess", prompt: "The scruffy brown dog jumping up toward " + ELSA_STYLE },
+            { text: "Jane has a ball", prompt: "Jane holding a big bright red rubber ball." },
+            { text: "Peter is in the tree", prompt: "Peter sitting in a big green tree." }
+        ];
+
+        const speak = (text) => {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text.replace(/[^a-zA-Z\s]/g, ''));
+            utterance.rate = 0.7; utterance.pitch = 1.1;
+            window.speechSynthesis.speak(utterance);
+        };
+
+        async function paintPicture(prompt) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`;
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ instances: { prompt: STYLE_BASE + prompt }, parameters: { sampleCount: 1 } })
+            });
+            const data = await response.json();
+            return `data:image/png;base64,${data.predictions[0].bytesBase64Encoded}`;
+        }
+
+        function App() {
+            const [mode, setMode] = useState('STUDIO'); 
+            const [page, setPage] = useState(0);
+            const [tapped, setTapped] = useState(new Set());
+            const [images, setImages] = useState({});
+            const [progress, setProgress] = useState(0);
+            const inFlight = useRef(new Set());
+
+            useEffect(() => {
+                const startPainting = async () => {
+                    for (let i = 0; i < BOOK_DATA.length; i++) {
+                        if (inFlight.current.has(i)) continue;
+                        inFlight.current.add(i);
+                        try {
+                            const img = await paintPicture(BOOK_DATA[i].prompt);
+                            setImages(prev => {
+                                const next = { ...prev, [i]: img };
+                                setProgress(Math.floor((Object.keys(next).length / BOOK_DATA.length) * 100));
+                                return next;
+                            });
+                        } catch (e) { inFlight.current.delete(i); }
+                        await new Promise(r => setTimeout(r, 400));
+                    }
+                };
+                startPainting();
+            }, []);
+
+            if (mode === 'STUDIO') {
+                const ready = !!images[0];
+                return (
+                    <div className="h-screen w-full flex flex-col items-center justify-center p-10 bg-[#F4EFE6] text-center fade-in">
+                        <div className="text-8xl mb-8 animate-bounce">🎨</div>
+                        <h1 className="text-4xl font-black text-[#6B5B53] mb-4">Elsa's Art Studio</h1>
+                        <p className="text-lg text-[#8A8178] mb-10 italic tracking-tight">Painting Claire's Magic Book...</p>
+                        <div className="w-full max-w-xs h-6 bg-white rounded-full overflow-hidden p-1 border-2 border-white mb-4 shadow-inner">
+                            <div className="h-full rounded-full bg-[#B88A8D] transition-all duration-700" style={{ width: `${Math.max(10, progress)}%` }} />
+                        </div>
+                        <button 
+                            disabled={!ready}
+                            onClick={() => { setMode('LIBRARY'); speak(""); }}
+                            className={`mt-10 px-12 py-5 rounded-[2.5rem] text-3xl font-black shadow-xl border-b-8 
+                                ${ready ? 'bg-[#B88A8D] border-[#9A6D70] text-white active:scale-95' : 'bg-gray-200 text-gray-400 opacity-50'}`}
+                        >
+                            {ready ? "START 🏰" : "WAITING..."}
+                        </button>
+                    </div>
+                );
+            }
+
+            if (mode === 'LIBRARY') {
+                return (
+                    <div className="h-screen w-full flex flex-col items-center justify-center p-6 bg-[#F4EFE6] text-center fade-in">
+                        <div className="text-8xl mb-4 drop-shadow-lg">🏰</div>
+                        <h1 className="text-5xl font-black text-[#6B5B53] mb-10 tracking-tight">Library</h1>
+                        <div className="w-full max-w-xs bg-white p-8 rounded-[3rem] shadow-2xl border-b-8 border-[#9A6D70] flex flex-col items-center" onClick={() => setMode('READ')}>
+                            <div className="text-8xl mb-4">👸</div>
+                            <h2 className="text-2xl font-black text-[#B88A8D] mb-1 uppercase tracking-tighter">Book 1a</h2>
+                            <div className="mt-6 bg-[#B88A8D] text-white px-10 py-3 rounded-full text-xl font-black">OPEN</div>
+                        </div>
+                    </div>
+                );
+            }
+
+            const words = BOOK_DATA[page].text.split(' ');
+            const allRead = tapped.size === words.length;
+
+            if (mode === 'READ') {
+                return (
+                    <div className="h-screen w-full flex flex-col bg-[#F4EFE6] fade-in">
+                        <div className="pt-12 pb-4 px-4 flex justify-between items-center border-b border-[#E8E2D6]">
+                            <button onClick={() => setMode('LIBRARY')} className="w-12 h-12 bg-white rounded-xl shadow flex items-center justify-center text-xl">🏠</button>
+                            <div className="flex gap-1.5">
+                                {BOOK_DATA.map((_, i) => <div key={i} className={`w-2.5 h-2.5 rounded-full ${i === page ? 'bg-[#B88A8D] scale-125' : i < page ? 'bg-green-500' : 'bg-gray-300'}`} />)}
+                            </div>
+                            <div className="w-12"></div>
+                        </div>
+                        <div className="flex-1 flex items-center justify-center p-4">
+                            <div className="flex flex-wrap justify-center gap-4">
+                                {words.map((w, i) => (
+                                    <button key={i} onClick={() => { speak(w); setTapped(prev => new Set(prev).add(i)); }} 
+                                    className={`text-4xl md:text-6xl font-black px-8 py-5 rounded-[2rem] shadow-sm border-b-4 transition-all ${tapped.has(i) ? 'bg-[#EAE4D9] text-[#7A6F66]' : 'bg-white text-[#3E3832]'}`}>{w}</button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="p-6 pb-12 bg-white border-t border-[#EAE4D9] flex items-center justify-center min-h-[140px]">
+                            {allRead ? <button onClick={() => { setMode('REWARD'); speak(BOOK_DATA[page].text); confetti({particleCount: 80, spread: 60, origin: {y: 0.8}}); }} className="w-full max-w-xs bg-[#D4B88C] text-white py-6 rounded-[2.5rem] text-3xl font-black border-b-8 shadow-lg">REWARD! 🎁</button> : <p className="text-xl font-bold animate-pulse text-gray-400">Tap to read!</p>}
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="fixed inset-0 w-full h-full flex flex-col items-center justify-center bg-white z-50 fade-in" onClick={() => speak(BOOK_DATA[page].text)}>
+                    <div className="w-full h-full flex items-center justify-center">
+                        {images[page] ? <img src={images[page]} className="w-full h-full object-cover" /> : <div className="text-center"><div className="text-6xl animate-spin mb-4 text-[#D4B88C]">🎨</div><p className="font-bold">Painting...</p></div>}
+                    </div>
+                    <button onClick={(e) => { e.stopPropagation(); setMode('LIBRARY'); setPage(0); setTapped(new Set()); }} className="absolute top-12 left-6 w-14 h-14 bg-white/80 backdrop-blur rounded-2xl shadow flex items-center justify-center text-2xl">🏠</button>
+                    <button onClick={(e) => { e.stopPropagation(); if (page < BOOK_DATA.length - 1) { setPage(p => p + 1); setTapped(new Set()); setMode('READ'); } else { setMode('LIBRARY'); setPage(0); } }} className="absolute bottom-12 right-6 w-20 h-20 rounded-full shadow-2xl flex items-center justify-center text-4xl bg-green-500 text-white border-4 border-white">➡️</button>
+                </div>
+            );
+        }
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
+
